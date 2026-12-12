@@ -258,7 +258,7 @@ struct MotionTab: View {
                     SliderRow(title: "Vertical focus", value: $model.settings.focusY, range: 0.15...0.85)
                     Toggle("Show song title", isOn: $model.settings.showTitle)
                 }
-                Text("Every word is highlighted as it is sung. The highlight moves in real time with Apple Music playback.")
+                Text("Every word is highlighted as it is sung. The highlight moves in real time with Apple Music or Spotify playback.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

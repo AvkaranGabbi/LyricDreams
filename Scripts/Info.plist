@@ -27,6 +27,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>LyricDreams reads which song Apple Music is playing so it can show the lyrics.</string>
+    <string>LyricDreams reads which song Apple Music or Spotify is playing so it can show the lyrics.</string>
 </dict>
 </plist>

@@ -15,7 +15,7 @@ final class PlayerModel: ObservableObject {
 
     @Published private(set) var session: Session
     @Published private(set) var isVisible = true
-    @Published private(set) var status = "Waiting for Apple Music"
+    @Published private(set) var status = "Waiting for Apple Music or Spotify"
     @Published var demoMode = false {
         didSet {
             if demoMode {
@@ -84,7 +84,7 @@ final class PlayerModel: ObservableObject {
         isVisible = visible
     }
 
-    // MARK: - Apply Apple Music state
+    // MARK: - Apply player state
 
     private func apply(_ snapshot: NowPlayingSnapshot?) {
         if demoMode {
@@ -92,12 +92,12 @@ final class PlayerModel: ObservableObject {
             return
         }
         guard let snapshot else {
-            if !reader.isMusicRunning {
-                status = "Apple Music is not running"
+            if !reader.isAnyPlayerRunning {
+                status = "Open Apple Music or Spotify"
             } else if let failure = reader.lastFailure {
                 status = failure
             } else {
-                status = "Apple Music is idle. Start a song"
+                status = "Nothing is playing. Start a song"
             }
             rebuildSession()
             return

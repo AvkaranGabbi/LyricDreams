@@ -1,6 +1,6 @@
 # LyricDreams
 
-Live Apple Music lyrics on your Mac, in five animated styles, with the word
+Live Apple Music and Spotify lyrics on your Mac, in five animated styles, with the word
 being sung highlighted in real time.
 
 Built for macOS 14 or newer, Apple silicon. Tested with macOS 27 and Xcode 27.
@@ -40,7 +40,7 @@ open build/LyricDreams.app
 The app has no Dock icon. Use the waveform item in the menu bar.
 
 The first time the app reads Apple Music, macOS asks for permission to control
-Music. Allow it. If you say no, lyrics never load: open System Settings ›
+Music or Spotify. Allow it. If you say no, lyrics never load: open System Settings ›
 Privacy & Security › Automation and turn on Music for LyricDreams.
 
 With no song playing, the app shows demo lyrics so you can try every effect.
@@ -86,7 +86,7 @@ Menu bar › Settings. All of it saves automatically:
 
 ## Where the data comes from
 
-- **Now playing** — AppleScript to Apple Music. Direct MediaRemote reads stopped
+- **Now playing** — AppleScript to Apple Music and the Spotify desktop app. Direct MediaRemote reads stopped
   working for third party apps in macOS 15.4, and AppleScript is the supported
   route for Music.
 - **Lyrics** — [LRCLIB](https://lrclib.net), free and keyless, with time synced

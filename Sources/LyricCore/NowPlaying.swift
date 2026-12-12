@@ -1,7 +1,20 @@
 import Foundation
 import AppKit
 
-/// What Apple Music reports right now.
+/// The players LyricDreams can follow.
+public enum PlayerSource: CaseIterable, Sendable {
+    case appleMusic, spotify
+
+    public var name: String { self == .appleMusic ? "Apple Music" : "Spotify" }
+    var scriptName: String { self == .appleMusic ? "Music" : "Spotify" }
+    var bundleID: String { self == .appleMusic ? "com.apple.Music" : "com.spotify.client" }
+
+    public var isRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+}
+
+/// What the active player reports right now.
 public struct NowPlayingSnapshot: Sendable {
     public var track: Track
     public var position: Double
@@ -16,7 +29,7 @@ public struct NowPlayingSnapshot: Sendable {
     }
 }
 
-/// Reads Apple Music through its scripting interface.
+/// Reads Apple Music and Spotify through their scripting interfaces.
 /// AppleScript is the only supported route: direct MediaRemote reads were
 /// blocked for third party apps in macOS 15.4.
 ///
@@ -25,6 +38,7 @@ public struct NowPlayingSnapshot: Sendable {
 public final class MusicReader: @unchecked Sendable {
     private let lock = NSLock()
     private var failure: String?
+    private var activeSource: PlayerSource = .appleMusic
 
     public init() {}
 
@@ -38,11 +52,16 @@ public final class MusicReader: @unchecked Sendable {
         lock.lock(); failure = text; lock.unlock()
     }
 
-    public var isMusicRunning: Bool {
-        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.Music" }
+    public var isAnyPlayerRunning: Bool {
+        PlayerSource.allCases.contains { $0.isRunning }
     }
 
-    private static let stateScript = """
+    private var lastSource: PlayerSource {
+        get { lock.lock(); defer { lock.unlock() }; return activeSource }
+        set { lock.lock(); activeSource = newValue; lock.unlock() }
+    }
+
+    private static let musicScript = """
     set sep to (ASCII character 31)
     tell application "Music"
         if player state is stopped then return ""
@@ -62,61 +81,104 @@ public final class MusicReader: @unchecked Sendable {
     end tell
     """
 
+    // Spotify gives duration in milliseconds, but position in seconds.
+    private static let spotifyScript = """
+    set sep to (ASCII character 31)
+    tell application "Spotify"
+        if player state is stopped then return ""
+        set tr to current track
+        set tn to name of tr
+        set ar to artist of tr
+        set al to album of tr
+        set du to duration of tr
+        set pp to player position
+        set ps to (player state as text)
+        set pid to id of tr
+        try
+            set au to artwork url of tr
+        on error
+            set au to ""
+        end try
+        return tn & sep & ar & sep & al & sep & (du as text) & sep & (pp as text) & sep & ps & sep & pid & sep & au
+    end tell
+    """
+
     /// Blocking call. Run it off the main thread.
+    /// A player that is playing wins. Otherwise the last one used is shown.
     public func read() -> NowPlayingSnapshot? {
-        guard isMusicRunning else {
-            setFailure(nil)
-            return nil
-        }
+        let last = lastSource
+        let order = [last] + PlayerSource.allCases.filter { $0 != last }
+        var paused: (PlayerSource, NowPlayingSnapshot)?
+        var error: String?
 
-        let result = Self.runOSAScript(Self.stateScript)
-        switch result {
-        case .failure(let message):
-            setFailure(Self.friendly(message))
-            return nil
-        case .success(let text):
-            setFailure(nil)
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-
-            let parts = trimmed.components(separatedBy: String(UnicodeScalar(31)!))
-            guard parts.count >= 6 else {
-                setFailure("Apple Music sent unexpected data")
-                return nil
+        for source in order where source.isRunning {
+            let script = source == .appleMusic ? Self.musicScript : Self.spotifyScript
+            switch Self.runOSAScript(script) {
+            case .failure(let message):
+                error = error ?? Self.friendly(message, source)
+            case .success(let text):
+                guard let snapshot = parse(text, source: source) else { continue }
+                if snapshot.isPlaying {
+                    lastSource = source
+                    setFailure(nil)
+                    return snapshot
+                }
+                if paused == nil { paused = (source, snapshot) }
             }
-            let title = parts[0].trimmingCharacters(in: .whitespaces)
-            let artist = parts[1].trimmingCharacters(in: .whitespaces)
-            let album = parts[2].trimmingCharacters(in: .whitespaces)
-            let duration = Double(parts[3].replacingOccurrences(of: ",", with: ".")) ?? 0
-            let position = Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0
-            let state = parts[5].lowercased()
-            let persistentID = parts.count > 6 ? parts[6] : ""
-
-            var track = Track(title: title, artist: artist, album: album, duration: duration)
-            if !persistentID.isEmpty { track.artworkPath = artworkPath(for: persistentID) }
-
-            return NowPlayingSnapshot(
-                track: track,
-                position: position,
-                isPlaying: state.contains("playing"),
-                artwork: nil
-            )
         }
+
+        if let (source, snapshot) = paused {
+            lastSource = source
+            setFailure(nil)
+            return snapshot
+        }
+        setFailure(error)
+        return nil
+    }
+
+    private func parse(_ text: String, source: PlayerSource) -> NowPlayingSnapshot? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.components(separatedBy: String(UnicodeScalar(31)!))
+        guard parts.count >= 6 else { return nil }
+
+        let id = parts.count > 6 ? parts[6] : ""
+        if id.hasPrefix("spotify:ad:") { return nil }
+
+        func number(_ s: String) -> Double { Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0 }
+        var duration = number(parts[3])
+        if source == .spotify { duration /= 1000 }
+
+        var track = Track(title: parts[0].trimmingCharacters(in: .whitespaces),
+                          artist: parts[1].trimmingCharacters(in: .whitespaces),
+                          album: parts[2].trimmingCharacters(in: .whitespaces),
+                          duration: duration)
+        if !id.isEmpty {
+            switch source {
+            case .appleMusic: track.artworkPath = artworkPath(for: id)
+            case .spotify: track.artworkPath = spotifyArtworkPath(for: id, url: parts.count > 7 ? parts[7] : "")
+            }
+        }
+
+        return NowPlayingSnapshot(track: track,
+                                  position: number(parts[4]),
+                                  isPlaying: parts[5].lowercased().contains("playing"),
+                                  artwork: nil)
     }
 
     /// Turns an AppleScript error into advice.
-    private static func friendly(_ message: String) -> String {
+    private static func friendly(_ message: String, _ source: PlayerSource) -> String {
         let flat = message.replacingOccurrences(of: "\n", with: " ")
+        let name = source.name
         if flat.contains("-1743") || flat.lowercased().contains("not authorized") {
-            return "Allow LyricDreams to control Music: System Settings › Privacy & Security › Automation, then restart the app"
+            return "Allow LyricDreams to control \(source.scriptName): System Settings › Privacy & Security › Automation, then restart the app"
         }
         if flat.contains("-600") {
-            return "Apple Music is not responding. Quit and reopen Apple Music"
+            return "\(name) is not responding. Quit and reopen \(name)"
         }
         if flat.contains("-1728") {
-            return "Apple Music has nothing loaded. Start a song"
+            return "\(name) has nothing loaded. Start a song"
         }
-        return "Cannot read Apple Music: " + flat
+        return "Cannot read \(name): " + flat
     }
 
     // MARK: - Process helper
@@ -146,7 +208,7 @@ public final class MusicReader: @unchecked Sendable {
         process.terminationHandler = { _ in done.signal() }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
-            return .failure("Apple Music did not answer in time (-600)")
+            return .failure("The player did not answer in time (-600)")
         }
 
         let outData = out.fileHandleForReading.readDataToEndOfFile()
@@ -163,14 +225,29 @@ public final class MusicReader: @unchecked Sendable {
 
     // MARK: - Artwork
 
-    /// Writes the album artwork of the current track to a file once per track.
-    private func artworkPath(for id: String) -> String? {
+    private func artworkFile(_ id: String, _ ext: String) -> String? {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("LyricDreams/Artwork", isDirectory: true)
         guard let dir else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let safe = id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        let path = dir.appendingPathComponent("\(safe).png").path
+        return dir.appendingPathComponent("\(safe).\(ext)").path
+    }
+
+    /// Spotify hands out a web address for the cover, so download it once per track.
+    private func spotifyArtworkPath(for id: String, url: String) -> String? {
+        guard let path = artworkFile(id, "jpg") else { return nil }
+        if FileManager.default.fileExists(atPath: path) { return path }
+        guard let remote = URL(string: url), remote.scheme == "https",
+              let data = try? Data(contentsOf: remote),
+              (try? data.write(to: URL(fileURLWithPath: path), options: .atomic)) != nil
+        else { return nil }
+        return path
+    }
+
+    /// Writes the album artwork of the current track to a file once per track.
+    private func artworkPath(for id: String) -> String? {
+        guard let path = artworkFile(id, "png") else { return nil }
         if FileManager.default.fileExists(atPath: path) { return path }
 
         // Base64 keeps the raw artwork safe across the text pipe.

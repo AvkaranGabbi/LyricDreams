@@ -126,6 +126,6 @@ struct EmptyStage: View {
     private var subtitle: String {
         if !session.status.isEmpty && !session.track.isReal { return session.status }
         if session.track.isReal { return session.status.isEmpty ? "No synced lyrics found for \(session.track.artist)" : session.status }
-        return "Start a song in Apple Music"
+        return "Start a song in Apple Music or Spotify"
     }
 }
