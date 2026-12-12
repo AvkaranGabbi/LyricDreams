@@ -6,20 +6,28 @@ import LyricCore
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let model = PlayerModel()
     private var overlay: OverlayController!
+    private var glow: EdgeGlowController!
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem!
     private var writerTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         overlay = OverlayController(model: model)
-        model.onLevelChange = { [weak self] _ in self?.overlay.applyLevel() }
+        glow = EdgeGlowController(model: model)
+        model.onLevelChange = { [weak self] _ in
+            self?.overlay.applyLevel()
+            self?.glow.update()
+        }
 
         setupStatusItem()
         overlay.show()
+        glow.update()
         model.start()
 
         SessionStore.write(model.session)
         SessionServer.shared.update(model.session)
+        let beat = glow.beat
+        SessionServer.shared.beatAge = { beat.age }
         SessionServer.shared.start()
         writerTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -72,6 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showItem.state = model.isVisible ? .on : .off
         menu.addItem(showItem)
 
+        let glowItem = NSMenuItem(title: "Edge light", action: #selector(toggleGlow), keyEquivalent: "")
+        glowItem.target = self
+        glowItem.state = model.settings.edgeLight.enabled ? .on : .off
+        menu.addItem(glowItem)
+
         let effectsItem = NSMenuItem(title: "Effect", action: nil, keyEquivalent: "")
         let effectsMenu = NSMenu()
         for effect in LyricEffect.allCases {
@@ -116,6 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if model.isVisible { overlay.show() }
     }
 
+    @objc private func toggleGlow() {
+        model.settings.edgeLight.enabled.toggle()
+    }
+
     @objc private func selectEffect(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let effect = LyricEffect(rawValue: raw) else { return }
         model.settings.effect = effect
@@ -148,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                   defer: false)
             window.title = "LyricDreams"
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsRoot(model: model))
+            window.contentView = NSHostingView(rootView: SettingsRoot(model: model, beat: glow.beat))
             window.center()
             settingsWindow = window
         }

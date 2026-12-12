@@ -4,6 +4,7 @@ import LyricCore
 
 struct SettingsRoot: View {
     @ObservedObject var model: PlayerModel
+    let beat: BeatMonitor
 
     var body: some View {
         TabView {
@@ -17,6 +18,8 @@ struct SettingsRoot: View {
                 .tabItem { Label("Motion", systemImage: "wind") }
             PlaceTab(model: model)
                 .tabItem { Label("Placement", systemImage: "rectangle.inset.filled") }
+            GlowTab(model: model, beat: beat)
+                .tabItem { Label("Edge light", systemImage: "light.max") }
         }
         .padding(.top, 6)
         .frame(width: 580, height: 560)
@@ -261,6 +264,55 @@ struct MotionTab: View {
                 Text("Every word is highlighted as it is sung. The highlight moves in real time with Apple Music or Spotify playback.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            .padding(20)
+        }
+    }
+}
+
+struct GlowTab: View {
+    @ObservedObject var model: PlayerModel
+    @ObservedObject var beat: BeatMonitor
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SectionBox(title: "Edge light") {
+                    Toggle("Turn on edge light", isOn: $model.settings.edgeLight.enabled)
+                    Picker("Style", selection: $model.settings.edgeLight.style) {
+                        ForEach(GlowStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                SectionBox(title: "Appearance") {
+                    SliderRow(title: "Thickness", value: $model.settings.edgeLight.thickness, range: 4...60, format: "%.0f")
+                    SliderRow(title: "Brightness", value: $model.settings.edgeLight.brightness, range: 0.1...1)
+                    ColorPicker("Colour", selection: Binding(
+                        get: { model.settings.edgeLight.color.color },
+                        set: { model.settings.edgeLight.color = RGBAColor(color: $0) }
+                    ), supportsOpacity: false)
+                    if model.settings.edgeLight.style == .corners {
+                        SliderRow(title: "Corner length", value: $model.settings.edgeLight.cornerLength, range: 40...400, format: "%.0f")
+                    }
+                }
+
+                SectionBox(title: "Beat") {
+                    if model.settings.edgeLight.style == .borders {
+                        Toggle("Pulse border light with the beat", isOn: $model.settings.edgeLight.bordersBeat)
+                    } else {
+                        Toggle("Pulse corner light with the beat", isOn: $model.settings.edgeLight.cornersBeat)
+                    }
+                    Text("Needs permission to record system audio. Audio is only measured, never saved.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let problem = beat.problem {
+                        Text(problem)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             .padding(20)
         }

@@ -82,7 +82,9 @@ Menu bar › Settings. All of it saves automatically:
 - Base colour, highlight colour, fade of upcoming words, glow
 - Background: none, dim, gradient, or the blurred album art
 - Speed, vibration, frame rate, vertical focus
-- Placement: above all windows, on the desktop (under the icons), or a normal window
+- Placement: on the desktop (under the icons), or a normal window
+- Edge light: full border or corners only, with thickness, brightness, colour and
+  an optional pulse on the beat (needs Screen & System Audio Recording permission)
 
 ## Where the data comes from
 

@@ -46,8 +46,6 @@ final class OverlayController {
 
     static func level(for placement: Placement) -> NSWindow.Level {
         switch placement {
-        case .aboveAll:
-            return NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.floatingWindow)))
         case .desktop:
             return NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
         case .window:

@@ -443,7 +443,7 @@ struct Renderer {
 
         // Connection lines behind the words.
         if settings.constellationLinks {
-            for k in max(first, 1)...last {
+            for k in stride(from: max(first, 1), through: last, by: 1) {
                 let age = current - k
                 guard age < fadeWords else { continue }
                 let alpha = (1 - Double(age) / Double(fadeWords)) * 0.75

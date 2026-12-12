@@ -133,11 +133,17 @@ public enum BackgroundStyle: String, Codable, CaseIterable, Sendable {
 }
 
 public enum Placement: String, Codable, CaseIterable, Sendable {
-    case aboveAll, desktop, window
+    case desktop, window
+
+    // Settings saved by older versions may say "aboveAll". Treat it as desktop
+    // so the rest of the saved settings still load.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Placement(rawValue: raw) ?? .desktop
+    }
 
     public var title: String {
         switch self {
-        case .aboveAll: return "Above everything"
         case .desktop: return "On the desktop"
         case .window: return "Normal window"
         }
@@ -150,6 +156,30 @@ public enum FlowDirection: String, Codable, CaseIterable, Sendable {
     public var title: String {
         self == .vertical ? "Top to bottom" : "Left to right"
     }
+}
+
+public enum GlowStyle: String, Codable, CaseIterable, Sendable {
+    case borders, corners
+
+    public var title: String {
+        self == .borders ? "Around the border" : "Corners only"
+    }
+}
+
+public struct EdgeGlow: Codable, Equatable, Sendable {
+    public var enabled = false
+    public var style: GlowStyle = .borders
+    public var thickness: Double = 18
+    public var brightness: Double = 0.8
+    public var color = RGBAColor(0.35, 0.65, 1.0)
+    public var cornerLength: Double = 180
+    public var bordersBeat = false
+    public var cornersBeat = false
+
+    public init() {}
+
+    /// Whether the style now selected should pulse with the music.
+    public var followsBeat: Bool { style == .borders ? bordersBeat : cornersBeat }
 }
 
 public struct AppSettings: Codable, Equatable, Sendable {
@@ -177,7 +207,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var gradientBottom: RGBAColor = RGBAColor(0.02, 0.02, 0.06)
     public var artworkBlur: Double = 90
     public var focusY: Double = 0.5
-    public var placement: Placement = .aboveAll
+    public var placement: Placement = .desktop
     public var maxFPS: Double = 60
     public var showTitle: Bool = true
 
@@ -206,6 +236,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     // Waves
     public var waveAmplitude: Double = 55
     public var waveLength: Double = 520
+
+    // Edge light. Optional so that older saved settings still load.
+    public var edgeGlow: EdgeGlow?
+    public var edgeLight: EdgeGlow {
+        get { edgeGlow ?? EdgeGlow() }
+        set { edgeGlow = newValue }
+    }
 
     public init() {}
 

@@ -14,6 +14,8 @@ public final class SessionServer {
     private let lock = NSLock()
     private var payload = Data()
     private var listener: NWListener?
+    /// Seconds since the last beat. Set this before calling `start()`.
+    public var beatAge: (() -> Double)?
 
     private init() {}
 
@@ -41,14 +43,19 @@ public final class SessionServer {
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self] _, _, _, _ in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self] request, _, _, _ in
             guard let self else {
                 connection.cancel()
                 return
             }
-            self.lock.lock()
-            let body = self.payload
-            self.lock.unlock()
+            let body: Data
+            if request?.starts(with: Data("BEAT".utf8)) == true {
+                body = Data(String(self.beatAge?() ?? 999).utf8)
+            } else {
+                self.lock.lock()
+                body = self.payload
+                self.lock.unlock()
+            }
             connection.send(content: body, completion: .contentProcessed { _ in
                 connection.cancel()
             })

@@ -8,7 +8,7 @@ import SwiftUI
 /// in Apple's sandboxed engine, which can use the network but cannot read the
 /// app's files.
 enum SessionFeed {
-    static func fetch() -> Data? {
+    static func fetch(_ request: String = "GET\n") -> Data? {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
@@ -31,7 +31,7 @@ enum SessionFeed {
         }
         guard connected == 0 else { return nil }
 
-        "GET\n".withCString { _ = send(fd, $0, 4, 0) }
+        request.withCString { _ = send(fd, $0, strlen($0), 0) }
 
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 32 * 1024)
@@ -56,6 +56,30 @@ final class SaverModel: ObservableObject {
     private var poll: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "LyricDreams.SaverFeed")
     private var running = false
+    private let beatQueue = DispatchQueue(label: "LyricDreams.SaverBeat")
+    private var fetchingBeat = false
+    private var lastBeat: TimeInterval = 0
+
+    /// 1 right on a beat, fading towards 0. Needs the app to be running.
+    var pulse: Double {
+        exp(-(ProcessInfo.processInfo.systemUptime - lastBeat) * 6)
+    }
+
+    private func fetchBeat() {
+        let glow = session.settings.edgeLight
+        guard glow.enabled, glow.followsBeat, !fetchingBeat else { return }
+        fetchingBeat = true
+        beatQueue.async { [weak self] in
+            let age = SessionFeed.fetch("BEAT\n")
+                .flatMap { String(data: $0, encoding: .utf8) }
+                .flatMap(Double.init)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.fetchingBeat = false
+                if let age { self.lastBeat = ProcessInfo.processInfo.systemUptime - age }
+            }
+        }
+    }
 
     private init() {
         session = SessionStore.loadNewest() ?? Session.empty()
@@ -72,7 +96,10 @@ final class SaverModel: ObservableObject {
         }
 
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.now = Date() }
+            MainActor.assumeIsolated {
+                self?.fetchBeat()
+                self?.now = Date()
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
@@ -121,7 +148,31 @@ struct SaverRoot: View {
     @ObservedObject private var model = SaverModel.shared
 
     var body: some View {
-        LyricsStage(session: model.session, time: model.now)
+        ZStack {
+            LyricsStage(session: model.session, time: model.now)
+            light
+        }
+    }
+
+    @ViewBuilder private var light: some View {
+        let glow = model.session.settings.edgeLight
+        if glow.enabled {
+            GeometryReader { area in
+                EdgeGlowView(glow: scaled(glow, width: area.size.width))
+                    .opacity(glow.brightness * (glow.followsBeat ? 0.25 + 0.75 * model.pulse : 1))
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Shrinks the light to suit the small preview in System Settings.
+    private func scaled(_ glow: EdgeGlow, width: CGFloat) -> EdgeGlow {
+        let scale = min(1, Double(width) / 1200)
+        var copy = glow
+        copy.thickness *= scale
+        copy.cornerLength *= scale
+        return copy
     }
 }
 
